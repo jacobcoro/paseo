@@ -810,11 +810,11 @@ describe("WorkspaceGitService metadata watch scoping", () => {
     getCheckoutRefDerivedState.mockClear();
 
     const repoWatcher = getWatcherRecordsForDirectory(watcher, GIT_DIR)[0];
+    const privateGitDir = createLinkedCheckoutFacts(WORKTREE_A).absoluteGitDir;
+    getWatcherRecordsForDirectory(watcher, privateGitDir)[0]?.callback(null, [
+      { path: path.join(privateGitDir, "HEAD"), type: "update" },
+    ]);
     repoWatcher?.callback(null, [
-      {
-        path: path.join(createLinkedCheckoutFacts(WORKTREE_A).absoluteGitDir, "HEAD"),
-        type: "update",
-      },
       { path: path.join(GIT_DIR, "refs", "remotes", "origin", "main"), type: "update" },
     ]);
     await flushPromises();
@@ -1753,6 +1753,10 @@ describe("WorkspaceGitService checkout observation", () => {
     });
     const repoWatcher = watcher.records.find((record) => record.directory === GIT_DIR);
     expect(repoWatcher).toBeDefined();
+    const privateWatcher = watcher.records.find(
+      (record) => record.directory === createLinkedCheckoutFacts(WORKTREE_A).absoluteGitDir,
+    );
+    expect(privateWatcher).toBeDefined();
     getCheckoutStatus.mockClear();
 
     repoWatcher?.callback(null, [{ path: path.join(GIT_DIR, "packed-refs.lock"), type: "create" }]);
@@ -1760,7 +1764,7 @@ describe("WorkspaceGitService checkout observation", () => {
     await flushPromises();
     expect(getCheckoutStatus).not.toHaveBeenCalled();
 
-    repoWatcher?.callback(null, [
+    privateWatcher?.callback(null, [
       {
         path: path.join(createLinkedCheckoutFacts(WORKTREE_A).absoluteGitDir, "COMMIT_EDITMSG"),
         type: "update",
@@ -1770,7 +1774,7 @@ describe("WorkspaceGitService checkout observation", () => {
     await flushPromises();
     expect(getCheckoutStatus).not.toHaveBeenCalled();
 
-    repoWatcher?.callback(null, [
+    privateWatcher?.callback(null, [
       {
         path: path.join(createLinkedCheckoutFacts(WORKTREE_A).absoluteGitDir, "index"),
         type: "update",

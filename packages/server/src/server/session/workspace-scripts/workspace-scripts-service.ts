@@ -42,6 +42,7 @@ export interface WorkspaceScriptsService {
   buildSnapshot(
     workspace: PersistedWorkspaceRecord,
     project?: PersistedProjectRecord | null,
+    options?: { allowPending?: boolean },
   ): Promise<WorkspaceScriptsPayload>;
   emitStatusUpdate(workspaceId: string, workspaceDirectory: string): Promise<void>;
   list(workspaceId: string): Promise<WorkspaceScriptPayload[]>;
@@ -113,6 +114,7 @@ export function createWorkspaceScriptsService(deps: {
   async function buildSnapshot(
     workspace: PersistedWorkspaceRecord,
     _project: PersistedProjectRecord | null = null,
+    options?: { allowPending?: boolean },
   ): Promise<WorkspaceScriptsPayload> {
     if (!scriptRuntimeStore) {
       return [];
@@ -123,6 +125,7 @@ export function createWorkspaceScriptsService(deps: {
         workspaceDirectory: workspace.cwd,
         logger,
         projectConfigStore,
+        allowPending: options?.allowPending,
       }),
       runtimeStore: scriptRuntimeStore,
       tunnelManager,

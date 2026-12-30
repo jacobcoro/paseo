@@ -573,59 +573,69 @@ describe("useAgentInputDraft live contract", () => {
     expect(published.at(-1)).toBe("hydrated:draft:second");
   });
 
-  it("clear resets text and attachments", async () => {
-    let latest: ReturnType<typeof useAgentInputDraft> | null = null;
-    const image: AttachmentMetadata = {
-      id: "clear-image",
-      mimeType: "image/png",
-      storageType: "web-indexeddb",
-      storageKey: "attachments/clear-image",
-      createdAt: 12,
-    };
+  it.each(["draft:clear", "new-workspace"])(
+    "resets the retained editor after sending %s",
+    async (draftKey) => {
+      let latest: ReturnType<typeof useAgentInputDraft> | null = null;
+      const image: AttachmentMetadata = {
+        id: "clear-image",
+        mimeType: "image/png",
+        storageType: "web-indexeddb",
+        storageKey: "attachments/clear-image",
+        createdAt: 12,
+      };
 
-    function getLatest(): ReturnType<typeof useAgentInputDraft> {
-      if (!latest) {
-        throw new Error("Expected hook result");
+      function getLatest(): ReturnType<typeof useAgentInputDraft> {
+        if (!latest) {
+          throw new Error("Expected hook result");
+        }
+        return latest;
       }
-      return latest;
-    }
 
-    function Probe() {
-      latest = useAgentInputDraft({ draftKey: "draft:clear" });
-      return null;
-    }
+      function Probe() {
+        latest = useAgentInputDraft({ draftKey });
+        return null;
+      }
 
-    const queryClient = new QueryClient();
-    const container = document.getElementById("root");
-    if (!container) {
-      throw new Error("Missing root container");
-    }
+      const queryClient = new QueryClient();
+      const container = document.getElementById("root");
+      if (!container) {
+        throw new Error("Missing root container");
+      }
 
-    const root = createTestRoot(container);
-    await act(async () => {
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <Probe />
-        </QueryClientProvider>,
-      );
-    });
+      const root = createTestRoot(container);
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <Probe />
+          </QueryClientProvider>,
+        );
+      });
 
-    await act(async () => {
-      getLatest().editText("queued message");
-      getLatest().setAttachments([{ kind: "image", metadata: image }]);
-    });
+      await act(async () => {
+        getLatest().editText("queued message");
+        getLatest().setAttachments([{ kind: "image", metadata: image }]);
+      });
 
-    await act(async () => {
-      getLatest().clear("sent");
-    });
+      const initialKey = getLatest().textReplacement.key;
+      await act(async () => {
+        getLatest().clear("sent");
+      });
 
-    expect(getLatest().textSource.getSnapshot()).toBe("");
-    expect(getLatest().attachments).toEqual([]);
-    expect(useDraftStore.getState().drafts["draft:clear"]?.input).toEqual({
-      text: "",
-      attachments: [],
-    });
-  });
+      expect(getLatest().textReplacement.key).not.toBe(initialKey);
+      expect(getLatest().textReplacement).toMatchObject({
+        documentKey: draftKey,
+        kind: "replace",
+        text: "",
+      });
+      expect(getLatest().textSource.getSnapshot()).toBe("");
+      expect(getLatest().attachments).toEqual([]);
+      expect(useDraftStore.getState().drafts[draftKey]?.input).toEqual({
+        text: "",
+        attachments: [],
+      });
+    },
+  );
 
   it("clears drafts with sent and abandoned lifecycle tombstones", async () => {
     let latest: ReturnType<typeof useAgentInputDraft> | null = null;

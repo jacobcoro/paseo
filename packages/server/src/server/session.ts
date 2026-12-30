@@ -9206,7 +9206,7 @@ export class Session {
     workspace: PersistedWorkspaceRecord,
     project: PersistedProjectRecord | null,
   ): Promise<WorkspaceDescriptorPayload["scripts"]> {
-    return this.workspaceScripts.buildSnapshot(workspace, project);
+    return this.workspaceScripts.buildSnapshot(workspace, project, { allowPending: true });
   }
 
   private handleStartWorkspaceScriptRequest(request: StartWorkspaceScriptRequest): Promise<void> {

@@ -13,7 +13,13 @@ describe("Git metadata event rules", () => {
   });
 
   test("derives watcher pruning from the same inventory", () => {
-    expect(getPrunedGitMetadataPaths("common")).toEqual(["hooks", "logs", "objects", "rr-cache"]);
+    expect(getPrunedGitMetadataPaths("common")).toEqual([
+      "worktrees",
+      "hooks",
+      "logs",
+      "objects",
+      "rr-cache",
+    ]);
     expect(getPrunedGitMetadataPaths("worktree")).toEqual([]);
   });
 

@@ -2202,6 +2202,11 @@ export class HostRuntimeController {
       if (state.status === "connected") {
         this.learnRelaySecurity(client, connection.id);
       }
+      // A route sampled on Wi-Fi can become unreachable on cellular and vice versa.
+      // Let the next tick check alternatives once, even on a long-lived host.
+      if (this.snapshot.connectionStatus === "online" && state.status !== "connected") {
+        this.connectionLastProbedAt.clear();
+      }
       // Switch evidence belongs to the socket it was measured against.
       if (state.status !== "connected") {
         this.resetSwitchCandidate();

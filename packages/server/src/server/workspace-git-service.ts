@@ -826,8 +826,15 @@ interface PendingInitialFacts {
   resolve: (outcome: PendingInitialFactsOutcome) => void;
 }
 
+interface PrivateGitWatch {
+  subscription: FileObserverSubscription | null;
+  retryTimer: NodeJS.Timeout | null;
+}
+
 interface WorkspaceGitTarget {
   gitDirPaths: GitObservationPaths | null;
+  /** Linked worktrees keep their own git dir, which the shared repo watch prunes. */
+  privateGitWatch: PrivateGitWatch | null;
   cwd: string;
   listeners: Set<WorkspaceGitListener>;
   forgeListeners: Set<WorkspaceGitListener>;
@@ -2151,6 +2158,7 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     const retained = this.retainedSnapshots.get(cwd);
     const target: WorkspaceGitTarget = {
       gitDirPaths: null,
+      privateGitWatch: null,
       cwd,
       listeners: new Set(),
       forgeListeners: new Set(),
@@ -2396,9 +2404,84 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
     }
     target.repoGitRoot = repoGitRoot;
     await this.ensureRepoTarget(target);
+    const repoTarget = target.repoGitRoot ? this.repoTargets.get(target.repoGitRoot) : undefined;
+    if (
+      repoTarget &&
+      this.isActiveObservedWorkspaceTarget(target) &&
+      !repoTarget.paths.matches(gitDir)
+    ) {
+      await this.startPrivateGitWatch(target, repoTarget, gitDirPaths, gitDir, 0);
+    }
     if (this.isActiveObservedWorkspaceTarget(target)) {
       target.observationSetupComplete = true;
       this.refreshAfterWorkingTreeCoverage(target);
+    }
+  }
+
+  private async startPrivateGitWatch(
+    target: WorkspaceGitTarget,
+    repo: RepoGitTarget,
+    paths: GitObservationPaths,
+    gitDir: string,
+    failures: number,
+  ): Promise<void> {
+    const watch: PrivateGitWatch = { subscription: null, retryTimer: null };
+    target.privateGitWatch = watch;
+    const recover = (error: unknown): void => {
+      if (target.privateGitWatch !== watch || watch.retryTimer) return;
+      if (this.releaseChangedWarmTarget(target)) return;
+      if (watch.subscription) {
+        void this.unsubscribeWatcherSubscription(watch.subscription, gitDir);
+        watch.subscription = null;
+      }
+      this.logger.warn({ err: error, cwd: target.cwd }, "Private Git watcher failed; retrying");
+      watch.retryTimer = setTimeout(
+        () => {
+          if (target.privateGitWatch !== watch || !this.isActiveObservedWorkspaceTarget(target)) {
+            return;
+          }
+          // Re-read only this checkout while its private watch is unavailable.
+          this.metadataReader.invalidateWorktree(target.cwd);
+          this.metadataReader.invalidateWorktree(gitDir);
+          this.invalidateCheckoutDiffCache(target.cwd, "base");
+          void this.refreshWorkingTreeIgnoresForWorkspaces([target.cwd]);
+          this.scheduleWorkspaceRefresh(target, {
+            origin: "observation",
+            reason: "private-git-watch-fallback",
+            queueIfBusy: true,
+          });
+          void this.startPrivateGitWatch(target, repo, paths, gitDir, failures + 1);
+        },
+        this.degradedPollDelayMs(Math.min(failures, 8)),
+      );
+      watch.retryTimer.unref?.();
+    };
+    try {
+      const subscription = await this.subscribeWithDeadline(
+        gitDir,
+        (error, events) => {
+          if (target.privateGitWatch !== watch || repo.closed || watch.retryTimer) return;
+          if (error) {
+            recover(error);
+            return;
+          }
+          const privateEvents = events.map((event) => ({
+            ...event,
+            path: paths.toWatchPath(event.path),
+          }));
+          this.refreshWorkingTreeIgnoresFromRepoMetadataEvents(repo, privateEvents);
+          this.processRepoMetadataBatch(repo, privateEvents, "git-metadata-watch");
+        },
+        {},
+        () => {},
+      );
+      if (target.privateGitWatch !== watch || watch.retryTimer) {
+        await this.unsubscribeWatcherSubscription(subscription, gitDir);
+        return;
+      }
+      watch.subscription = subscription;
+    } catch (error) {
+      recover(error);
     }
   }
 
@@ -6874,7 +6957,8 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
       target.latestSnapshot &&
       !target.folderMissing &&
       target.workingTreeWatchTarget?.subscription &&
-      repoTarget?.subscription,
+      repoTarget?.subscription &&
+      (!target.privateGitWatch || target.privateGitWatch.subscription),
     );
   }
 
@@ -6979,6 +7063,12 @@ export class WorkspaceGitServiceImpl implements WorkspaceGitService {
 
   private stopFilesystemObservation(target: WorkspaceGitTarget): void {
     this.settlePendingInitialFacts({ target, pending: target.pendingInitialFacts });
+    const privateGitWatch = target.privateGitWatch;
+    target.privateGitWatch = null;
+    if (privateGitWatch?.retryTimer) clearTimeout(privateGitWatch.retryTimer);
+    if (privateGitWatch?.subscription) {
+      void this.unsubscribeWatcherSubscription(privateGitWatch.subscription, target.cwd);
+    }
     if (target.workingTreeWatchTarget) {
       this.removeWorkspaceWorkingTreeLink(target.workingTreeWatchTarget, target.cwd);
       target.workingTreeWatchTarget = null;

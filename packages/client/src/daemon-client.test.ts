@@ -3223,45 +3223,52 @@ test("keeps default connect timeout shorter than session RPC waiters", async () 
   }
 });
 
-test("foreground tears down a silently dead socket after two fresh five-second windows and reconnects at once", async () => {
-  useHeartbeatClock();
-  const first = new FakeDaemon();
-  const second = new FakeDaemon();
-  first.daemonGoesSilent();
-  let attempts = 0;
-  const client = new DaemonClient({
-    url: "ws://test",
-    clientId: "foreground-recovery",
-    logger: noopLogger,
-    transportFactory: () => (++attempts === 1 ? first : second).transport,
-  });
-  clients.push(client);
-  const connection = client.connect();
-  first.openConnection();
-  await connection;
+test.each([
+  { clientType: "cli", windowMs: 5_000 },
+  { clientType: "mobile", windowMs: 2_000 },
+] as const)(
+  "$clientType foreground reconnects after two silent windows",
+  async ({ clientType, windowMs }) => {
+    useHeartbeatClock();
+    const first = new FakeDaemon();
+    const second = new FakeDaemon();
+    first.daemonGoesSilent();
+    let attempts = 0;
+    const client = new DaemonClient({
+      url: "ws://test",
+      clientId: "foreground-recovery",
+      clientType,
+      logger: noopLogger,
+      transportFactory: () => (++attempts === 1 ? first : second).transport,
+    });
+    clients.push(client);
+    const connection = client.connect();
+    first.openConnection();
+    await connection;
 
-  const states: ConnectionState[] = [];
-  client.subscribeConnectionStatus((state) => states.push(state));
-  client.ensureConnected({ verify: true });
-  expect(first.pingTimestamps()).toEqual(["0s"]);
-  await vi.advanceTimersByTimeAsync(5_000);
-  // The first silent window is followed by a second check at once, not ten seconds later.
-  expect(first.closesFromClient()).toEqual([]);
-  expect(first.pingTimestamps()).toEqual(["0s", "5s"]);
-  await vi.advanceTimersByTimeAsync(4_999);
-  expect(first.closesFromClient()).toEqual([]);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(first.closesFromClient()).toEqual([{ code: 1001, reason: "Liveness check timed out" }]);
-  // The reconnect is immediate: no 1.5s backoff after a foreground liveness teardown.
-  expect(attempts).toBe(2);
-  expect(states).not.toContainEqual(expect.objectContaining({ nextRetryAt: expect.anything() }));
-  second.openConnection();
-  expect(client.getConnectionState()).toEqual({ status: "connected" });
-  // The replacement runs the normal heartbeat cadence.
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(second.pingTimestamps()).toEqual(["20s"]);
-  expect(second.closesFromClient()).toEqual([]);
-});
+    const states: ConnectionState[] = [];
+    client.subscribeConnectionStatus((state) => states.push(state));
+    client.ensureConnected({ verify: true });
+    expect(first.pingTimestamps()).toEqual(["0s"]);
+    await vi.advanceTimersByTimeAsync(windowMs);
+    // The first silent window is followed by a second check at once, not ten seconds later.
+    expect(first.closesFromClient()).toEqual([]);
+    expect(first.pingTimestamps()).toEqual(["0s", `${windowMs / 1000}s`]);
+    await vi.advanceTimersByTimeAsync(windowMs - 1);
+    expect(first.closesFromClient()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.closesFromClient()).toEqual([{ code: 1001, reason: "Liveness check timed out" }]);
+    // The reconnect is immediate: no 1.5s backoff after a foreground liveness teardown.
+    expect(attempts).toBe(2);
+    expect(states).not.toContainEqual(expect.objectContaining({ nextRetryAt: expect.anything() }));
+    second.openConnection();
+    expect(client.getConnectionState()).toEqual({ status: "connected" });
+    // The replacement runs the normal heartbeat cadence.
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(second.pingTimestamps()).toEqual([`${(2 * windowMs) / 1000 + 10}s`]);
+    expect(second.closesFromClient()).toEqual([]);
+  },
+);
 
 test("foreground replaces a stale connect attempt and retries at the base delay if it fails", async () => {
   useHeartbeatClock();

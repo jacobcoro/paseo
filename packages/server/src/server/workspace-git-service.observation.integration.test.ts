@@ -1870,7 +1870,7 @@ test("real git packed-refs rewrites scope refreshes to affected worktrees only",
         workspaceObservationSetupInFlightCount: 0,
         workspaceRefreshInFlightCount: 0,
         fetchInFlightCount: 0,
-        fileObserver: expect.objectContaining({ activeObservationCount: 3 }),
+        fileObserver: expect.objectContaining({ activeObservationCount: 5 }),
       });
     await waitForGitCommandMetricsIdle({ quietMs: 1_500, timeoutMs: 10_000 });
     stopGitCommandMetrics();
@@ -1977,7 +1977,7 @@ test("git push -u and repeat git push refresh only the pushed worktree even befo
         workspaceObservationSetupInFlightCount: 0,
         workspaceRefreshInFlightCount: 0,
         fileObserver: expect.objectContaining({
-          activeObservationCount: realWorktrees.length + 1,
+          activeObservationCount: 11,
         }),
       });
     await waitForGitCommandMetricsIdle({ quietMs: 1_500, timeoutMs: 10_000 });

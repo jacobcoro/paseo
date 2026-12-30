@@ -48,4 +48,36 @@ class MeasurementSizeCacheTest {
     cache.clear()
     assertNull(cache.get(key("other")))
   }
+  @Test fun evictsLongStreamingRevisionsBeforeTheEntryLimit() {
+    val cache = MeasurementSizeCache(capacity = 512, maxMarkdownBytes = 16L)
+    cache.put(key("first"), 1L)
+    cache.put(key("second"), 2L)
+    assertNull(cache.get(key("first")))
+    assertEquals(2L, cache.get(key("second")))
+  }
+
+  @Test fun oversizedMessagesDoNotDisplaceReusableSmallMeasurements() {
+    val cache = MeasurementSizeCache(capacity = 512, maxMarkdownBytes = 16L)
+    cache.put(key("small"), 1L)
+    cache.put(key("a much larger message"), 2L)
+    assertEquals(1L, cache.get(key("small")))
+    assertNull(cache.get(key("a much larger message")))
+  }
+
+  @Test fun replacementAndInvalidationReleaseTheTextBudget() {
+    val cache = MeasurementSizeCache(capacity = 512, maxMarkdownBytes = 16L)
+    cache.put(key("one"), 1L)
+    cache.put(key("one"), 2L)
+    cache.put(key("two"), 3L)
+    assertEquals(2L, cache.get(key("one")))
+    cache.removeMatchingMarkdown("one")
+    cache.put(key("three"), 4L)
+    assertEquals(3L, cache.get(key("two")))
+    assertEquals(4L, cache.get(key("three")))
+    cache.clear()
+    cache.put(key("four"), 5L)
+    cache.put(key("five"), 6L)
+    assertEquals(5L, cache.get(key("four")))
+    assertEquals(6L, cache.get(key("five")))
+  }
 }

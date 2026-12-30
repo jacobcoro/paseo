@@ -425,6 +425,7 @@ function applyAuthoritativeTimelineResponse(input: {
  * 107 ms, max 227 ms. A check slower than this is slow enough to say so on screen.
  */
 export const FRESHNESS_CHECK_QUIET_MS = 500;
+const CACHE_HEAD_START_MS = 150;
 
 export type TimelineFreshness = "current" | "behind";
 
@@ -1227,16 +1228,24 @@ export function createViewedTimelineSync(ports: ViewedTimelineSyncPorts): Viewed
   const ensureCacheLoaded = (agentId: string): void => {
     if (loadedCache.has(agentId) || cacheLoads.has(agentId)) return;
     const preparation = ports.prepare(agentId);
-    const load: Promise<void> = preparation.done
-      .catch((error) => ports.reportError(error))
-      .finally(() => {
-        // A released chat forgot this load; showing it again starts its own.
-        if (cacheLoads.get(agentId) !== load) return;
-        cacheLoads.delete(agentId);
-        loadedCache.add(agentId);
-        const pending = pendingCatchUps.get(agentId);
-        startCatchUp(agentId, { request: pending, supersede: Boolean(pending) });
-      });
+    // Keep reading for offline use, but let a stalled read yield to the live tail.
+    // applyCachedTimeline already rejects a late copy over a live range.
+    let deadline: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<void>((resolve) => {
+      deadline = setTimeout(resolve, CACHE_HEAD_START_MS);
+    });
+    const load = Promise.race([
+      preparation.done.catch((error) => ports.reportError(error)),
+      timeout,
+    ]).finally(() => {
+      clearTimeout(deadline);
+      // A released chat forgot this load; showing it again starts its own.
+      if (cacheLoads.get(agentId) !== load) return;
+      cacheLoads.delete(agentId);
+      loadedCache.add(agentId);
+      const pending = pendingCatchUps.get(agentId);
+      startCatchUp(agentId, { request: pending, supersede: Boolean(pending) });
+    });
     // With nothing to restore, the chat's fetch does not wait for the rest of its preparation.
     if (preparation.withoutHistory) {
       loadedCache.add(agentId);

@@ -1626,6 +1626,33 @@ test("an unanswered check starts reporting pending after the delay and resolves 
   }
 });
 
+test("a stuck cache does not hold up subscription or live history", async () => {
+  vi.useFakeTimers();
+  const world = freshnessWorld();
+  try {
+    world.cacheGate = deferred<void>();
+    world.sync.setConnected(true);
+    world.show("pane", ["agent-a"]);
+    await world.nextCacheRequest();
+    await vi.advanceTimersByTimeAsync(149);
+    world.expectNoPendingMembership();
+    await vi.advanceTimersByTimeAsync(1);
+    const membership = await world.nextMembership();
+    expect(membership.cursors).toBeUndefined();
+    membership.succeed({});
+    const fetch = await world.nextFetch("agent-a");
+    expect(fetch.request.direction).toBe("tail");
+    fetch.respond({ hasNewer: false });
+    world.cacheGate.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    world.expectNoPendingFetch();
+    expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("ready");
+  } finally {
+    world.sync.dispose();
+    vi.useRealTimers();
+  }
+});
+
 test("a slow cache read does not use up the delay for the daemon's answer", async () => {
   vi.useFakeTimers();
   try {
@@ -1635,7 +1662,7 @@ test("a slow cache read does not use up the delay for the daemon's answer", asyn
     world.show("pane", ["agent-a"]);
     await world.nextCacheRequest();
 
-    await vi.advanceTimersByTimeAsync(FRESHNESS_CHECK_QUIET_MS * 4);
+    await vi.advanceTimersByTimeAsync(100);
     expect(world.sync.getAgentTimelineStatus("agent-a")).toBe("checking");
 
     world.cursors.set("agent-a", { epoch: "cached", endSeq: 9 });

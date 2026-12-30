@@ -31,13 +31,16 @@ export interface ReadPaseoConfigForProjectionOptions {
   workspaceDirectory: string;
   logger: Logger;
   projectConfigStore: Pick<ProjectConfigStore, "readForProjection">;
+  allowPending?: boolean;
 }
 
 export async function readPaseoConfigForProjection(
   options: ReadPaseoConfigForProjectionOptions,
 ): Promise<PaseoConfig | null> {
-  const { workspaceDirectory, logger, projectConfigStore } = options;
-  const result = await projectConfigStore.readForProjection(workspaceDirectory);
+  const { workspaceDirectory, logger, projectConfigStore, allowPending } = options;
+  const result = allowPending
+    ? await projectConfigStore.readForProjection(workspaceDirectory, { allowPending })
+    : await projectConfigStore.readForProjection(workspaceDirectory);
   if (result.ok) {
     return result.config;
   }

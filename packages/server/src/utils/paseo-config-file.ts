@@ -204,6 +204,7 @@ function snapshotsEffectivelyEqual(options: { previous: Snapshot; next: Snapshot
 
 // How long a caller waits for the filesystem, including time queued behind other roots.
 const READ_BUDGET_MS = 5_000;
+const DIRECTORY_PROJECTION_BUDGET_MS = 120;
 // Above the roots a busy daemon lists: a listing that visits more roots than this evicts the next one it needs.
 const MAX_SNAPSHOTS = 1_024;
 const MAX_WATCH_RELOAD_RETRIES = 2;
@@ -221,6 +222,7 @@ export class ProjectConfigStore {
   private readonly pendingAliases = new Map<string, Promise<string>>();
   private readonly snapshots = new Map<string, Snapshot>();
   private readonly watches = new Map<string, WatchedRoot>();
+  private readonly pendingDirectoryProjections = new Set<string>();
   private readonly changeListeners = new Set<(repoRoot: string) => void>();
   private readonly pending = new Map<
     string,
@@ -291,7 +293,10 @@ export class ProjectConfigStore {
    * in-memory snapshot with 0 disk syscalls while `repoRoot` is actively watched; falls back to
    * a bounded disk check when unwatched, cold, or if watch setup failed.
    */
-  async readForProjection(repoRoot: string): Promise<ReadPaseoConfigResult> {
+  async readForProjection(
+    repoRoot: string,
+    options?: { allowPending?: boolean },
+  ): Promise<ReadPaseoConfigResult> {
     const root = resolve(repoRoot);
     const watch = this.watches.get(root);
     if (watch?.status === "ready") {
@@ -301,7 +306,22 @@ export class ProjectConfigStore {
       }
     }
     try {
-      return (await this.readOrLastKnown(root)).runtime;
+      const budgetMs = options?.allowPending ? DIRECTORY_PROJECTION_BUDGET_MS : READ_BUDGET_MS;
+      const checked = await this.check({ root, kind: "read", budgetMs });
+      if (checked !== UNAVAILABLE) return checked.runtime;
+      const known = this.snapshots.get(root);
+      if (known) return known.runtime;
+      if (options?.allowPending) {
+        const pending = this.pending.get(root);
+        if (pending && !this.pendingDirectoryProjections.has(root)) {
+          this.pendingDirectoryProjections.add(root);
+          void pending.promise
+            .finally(() => this.pendingDirectoryProjections.delete(root))
+            .catch(() => undefined);
+        }
+        return { ok: true, config: null };
+      }
+      throw new Error("Project config unavailable");
     } catch (error) {
       return { ok: false, configPath: resolvePaseoConfigPath(root), error };
     }
@@ -348,6 +368,7 @@ export class ProjectConfigStore {
       this.releaseWatch({ root, entry });
     }
     this.watches.clear();
+    this.pendingDirectoryProjections.clear();
     this.changeListeners.clear();
   }
 
@@ -571,10 +592,13 @@ export class ProjectConfigStore {
   }): Snapshot {
     const { root, next, notifyIfCold = false } = options;
     const previous = this.snapshots.get(root);
+    const hadPendingProjection = this.pendingDirectoryProjections.delete(root);
     this.remember({ root, snapshot: next });
     this.updateWatchReadiness({ root, snapshot: next });
     const shouldNotify =
-      previous === undefined ? notifyIfCold : !snapshotsEffectivelyEqual({ previous, next });
+      previous === undefined
+        ? notifyIfCold || (hadPendingProjection && next.runtime.ok && next.runtime.config !== null)
+        : !snapshotsEffectivelyEqual({ previous, next });
     if (shouldNotify) {
       this.notifyObservers(root);
     }
@@ -587,26 +611,18 @@ export class ProjectConfigStore {
     return checked;
   }
 
-  /** A check the filesystem does not answer in time answers the last config read for that root. */
-  private async readOrLastKnown(root: string): Promise<Snapshot> {
-    const checked = await this.check({ root, kind: "read" });
-    if (checked !== UNAVAILABLE) return checked;
-    const known = this.snapshots.get(root);
-    if (!known) throw new Error("Project config unavailable");
-    return known;
-  }
-
   private async check(options: {
     root: string;
     kind: "read" | "reload";
+    budgetMs?: number;
   }): Promise<Snapshot | typeof UNAVAILABLE> {
-    const { root, kind } = options;
+    const { root, kind, budgetMs = READ_BUDGET_MS } = options;
     let budget: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         this.serialized({ root, kind, operation: () => this.load(root) }),
         new Promise<typeof UNAVAILABLE>((settle) => {
-          budget = setTimeout(settle, READ_BUDGET_MS, UNAVAILABLE);
+          budget = setTimeout(settle, budgetMs, UNAVAILABLE);
         }),
       ]);
     } finally {

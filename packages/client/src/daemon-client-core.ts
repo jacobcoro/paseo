@@ -1775,6 +1775,7 @@ const LIVENESS_HEARTBEAT_TIMEOUT_MS = 15_000;
 // Window of each check after the app returns to the foreground. A socket that silently died
 // while the app was suspended stays OPEN and accepts sends, so only inbound frames prove it.
 const FOREGROUND_LIVENESS_TIMEOUT_MS = 5_000;
+const MOBILE_FOREGROUND_LIVENESS_TIMEOUT_MS = 2_000;
 // A foreground window whose timer fires this much later than scheduled (wall clock) spanned
 // another suspension or a blocked JS thread, so its silence is no evidence either way.
 const SUSPENDED_WINDOW_SLACK_MS = 2_000;
@@ -3620,7 +3621,7 @@ export class DaemonClientCore {
 
   /**
    * The app came back to the foreground. Start a fresh verification cycle: two
-   * FOREGROUND_LIVENESS_TIMEOUT_MS windows back to back, then teardown and an immediate
+   * foreground windows back to back, then teardown and an immediate
    * reconnect. Misses recorded before the app was suspended do not count, and a heartbeat
    * probe that straddled the suspension measured the suspension, not the socket, so it is
    * dropped without a miss. Latency measurements wait for the next pong, so replacing the
@@ -3643,9 +3644,12 @@ export class DaemonClientCore {
     this.stopLivenessHeartbeat();
     const transport = this.transport;
     if (this.connectionState.status !== "connected" || !transport) return;
+    const foregroundTimeout =
+      this.config.clientType === "mobile"
+        ? MOBILE_FOREGROUND_LIVENESS_TIMEOUT_MS
+        : FOREGROUND_LIVENESS_TIMEOUT_MS;
     const probe = this.ensurePingProbe({
-      timeoutMs:
-        check === "foreground" ? FOREGROUND_LIVENESS_TIMEOUT_MS : LIVENESS_HEARTBEAT_TIMEOUT_MS,
+      timeoutMs: check === "foreground" ? foregroundTimeout : LIVENESS_HEARTBEAT_TIMEOUT_MS,
       role: check,
     });
     void probe.promise

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 import { useReducedMotion as useReducedMotionAtLaunch } from "react-native-reanimated";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useAppVisible } from "@/hooks/use-app-visible";
@@ -50,6 +50,6 @@ export function useIndicatorMotion(): IndicatorMotion {
   const panelActive = useRetainedPanelActive();
   const appVisible = useAppVisible();
   const reducedMotion = useReducedMotion();
-  if (reducedMotion) return "resting";
+  if (Platform.OS === "android" || reducedMotion) return "resting";
   return panelActive && appVisible ? "moving" : "held";
 }

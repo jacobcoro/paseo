@@ -79,7 +79,7 @@ export interface AgentInputDraft {
 
 type BaseAgentInputDraft = Omit<AgentInputDraft, "composerState">;
 
-function useDraftInputCore(draftKey: string): BaseAgentInputDraft {
+function useDraftInputCore(draftKey: string, composerKind: "live" | "draft"): BaseAgentInputDraft {
   const attachments = useDraftStore(
     useShallow((state) =>
       state.drafts[draftKey]?.lifecycle === "active"
@@ -206,9 +206,14 @@ function useDraftInputCore(draftKey: string): BaseAgentInputDraft {
   const clear = useCallback(
     (lifecycle: "sent" | "abandoned") => {
       useDraftStore.getState().clearDraftInput({ draftKey, lifecycle });
-      if (lifecycle === "sent") useDraftStore.getState().clearDraftMetadata({ draftKey });
+      if (lifecycle === "sent") {
+        useDraftStore.getState().clearDraftMetadata({ draftKey });
+        // Creation keeps the editor locked with its text until handoff succeeds.
+        // Live chats already clear on submit and may have a new message in progress.
+        if (composerKind === "draft") publishTextReplacement("replace", "");
+      }
     },
-    [draftKey],
+    [draftKey, composerKind, publishTextReplacement],
   );
 
   useEffect(() => {
@@ -271,7 +276,7 @@ function useDraftInputCore(draftKey: string): BaseAgentInputDraft {
  * and provider-option subscriptions needed by draft/new-workspace composers.
  */
 export function useLiveAgentInputDraft(draftKey: string): AgentInputDraft {
-  const baseDraft = useDraftInputCore(draftKey);
+  const baseDraft = useDraftInputCore(draftKey, "live");
   return {
     ...baseDraft,
     composerState: null,
@@ -296,7 +301,7 @@ export function useAgentInputDraft(input: UseAgentInputDraftInput): AgentInputDr
       }),
     [formState.selectedServerId, input.draftKey],
   );
-  const baseDraft = useDraftInputCore(draftKey);
+  const baseDraft = useDraftInputCore(draftKey, "draft");
 
   const metadata = useDraftStore((state) => state.metadataByDraftKey[draftKey] ?? NO_METADATA);
   const setMetadata = useCallback(

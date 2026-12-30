@@ -488,6 +488,44 @@ describe("script-status-projection", () => {
     }
   });
 
+  it("returns an initial directory listing while a cold script config is still loading", async () => {
+    const workspace = createWorkspaceRepo({
+      paseoConfig: { scripts: { api: { type: "service", command: "npm run dev" } } },
+    });
+    const logger = createTestLogger();
+    const warn = vi.spyOn(logger, "warn");
+    const projectConfigStore = createTestProjectConfigStore();
+    const changed = vi.fn();
+    projectConfigStore.onChanged(changed);
+    try {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const listing = readPaseoConfigForProjection({
+        workspaceDirectory: workspace.repoDir,
+        logger,
+        projectConfigStore,
+        allowPending: true,
+      });
+      vi.advanceTimersByTime(120);
+      expect(await listing).toBeNull();
+      expect(changed).not.toHaveBeenCalled();
+      vi.useRealTimers();
+
+      const manual = await readPaseoConfigForProjection({
+        workspaceDirectory: workspace.repoDir,
+        logger,
+        projectConfigStore,
+      });
+      expect(Object.keys(manual?.scripts ?? {})).toEqual(["api"]);
+      expect(changed).toHaveBeenCalledOnce();
+      expect(changed).toHaveBeenCalledWith(workspace.repoDir);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      projectConfigStore.dispose();
+      vi.useRealTimers();
+      workspace.cleanup();
+    }
+  });
+
   it("keeps the saved scripts when the first check after an in-app save is late", async () => {
     const workspace = createWorkspaceRepo({
       paseoConfig: { scripts: { api: { type: "service", command: "npm run dev" } } },

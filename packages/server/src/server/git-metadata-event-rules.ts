@@ -130,6 +130,7 @@ export const GIT_METADATA_EVENT_RULES = [
     match: "prefix",
     path: "worktrees/",
     route: "ignore",
+    prune: true,
   },
   {
     id: "hooks",

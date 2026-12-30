@@ -1555,10 +1555,14 @@ describe("HostRuntimeController", () => {
       },
     });
 
+    // Simulate losing Wi-Fi just after a normal probe on an established host.
+    await vi.advanceTimersByTimeAsync(90_000);
+    await controller.runProbeCycleNow();
     activeClient.setConnectionState({ status: "disconnected", reason: "1012" });
-    await vi.advanceTimersByTimeAsync(130_000);
+    await vi.advanceTimersByTimeAsync(2_000);
     const cycle = controller.runProbeCycleNow();
     await vi.advanceTimersByTimeAsync(1_000);
+    expect(alternativeProbes).toBe(2);
     slowAlternativeProbe.resolve();
     await cycle;
 
