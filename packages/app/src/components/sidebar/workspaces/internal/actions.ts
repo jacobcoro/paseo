@@ -1,3 +1,4 @@
+import { sharedPins } from "@/stores/pin-order-sync";
 import { useSidebarCollapsedSectionsStore } from "@/stores/sidebar-collapsed-sections-store";
 import { useSidebarOrderStore } from "@/stores/sidebar-order-store";
 import { hasVisibleOrderChanged, mergeWithRemainder } from "@/utils/sidebar-reorder";
@@ -26,7 +27,9 @@ export function persistRowReorder(order: RowOrder, reorderedVisibleKeys: string[
   if (order.kind === "pins") {
     const currentOrder = orderStore.getPinnedWorkspaceOrder();
     if (!hasVisibleOrderChanged({ currentOrder, reorderedVisibleKeys })) return false;
-    orderStore.setPinnedWorkspaceOrder(mergeWithRemainder({ currentOrder, reorderedVisibleKeys }));
+    const merged = mergeWithRemainder({ currentOrder, reorderedVisibleKeys });
+    sharedPins?.drag(merged);
+    orderStore.setPinnedWorkspaceOrder(merged);
     return true;
   }
   const currentOrder = orderStore.getWorkspaceOrder(order.viewKey);

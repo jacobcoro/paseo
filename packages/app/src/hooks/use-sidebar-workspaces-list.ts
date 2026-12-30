@@ -1,3 +1,5 @@
+import { AppState, Platform } from "react-native";
+import { sharedPins, pinHost } from "@/stores/pin-order-sync";
 import { useHostFeatureAvailabilityMap } from "@/runtime/host-features";
 import { useCallback, useEffect, useMemo } from "react";
 import {
@@ -105,6 +107,42 @@ export function useSidebarWorkspacesList(options?: {
     }
     reconcileHostFilters(allServerIds);
   }, [allServerIds, hostRegistryLoaded, reconcileHostFilters]);
+
+  useEffect(() => {
+    if (!pinHost || !sharedPins || !isDemandActive || !serverIds.includes(pinHost)) return;
+    const host = pinHost;
+    const sync = sharedPins;
+    function refresh() {
+      if (AppState.currentState === "background" || !useSidebarOrderStore.persist.hasHydrated())
+        return;
+      const client = runtime.getClient(host);
+      if (!client) return;
+      const store = useSidebarOrderStore.getState();
+      void sync
+        .refresh(
+          (input) => client.invokePluginRpc("pin-order", "order", input),
+          store.getPinnedWorkspaceOrder,
+          store.setPinnedWorkspaceOrder,
+          Platform.OS === "web",
+        )
+        .catch(() => {
+          /* Keep the last local order until the next connection. */
+        });
+    }
+    refresh();
+    const interval = setInterval(refresh, 10000);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") refresh();
+    });
+    const unsubscribe = useSidebarOrderStore.subscribe((next, prev) => {
+      if (next.pinnedWorkspaceOrder !== prev.pinnedWorkspaceOrder) refresh();
+    });
+    return () => {
+      clearInterval(interval);
+      sub.remove();
+      unsubscribe();
+    };
+  }, [runtime, isDemandActive, serverIds]);
 
   const persistedProjectOrder = useSidebarOrderStore((state) => state.projectOrder ?? EMPTY_ORDER);
 
