@@ -610,7 +610,7 @@ describe("AgentStorage bounded SQLite queries & SCHEMA_V3", () => {
         provider: "codex",
         cwd: "/repo/app",
         lastStatus: "running",
-        labels: { env: "prod", team: "core" },
+        labels: { env: "prod", team: "core", "hermes.source": "sample" },
         requiresAttention: true,
         attentionReason: "permission",
         runtimeInfo: { provider: "codex", sessionId: "s1", thinkingOptionId: "high" },
@@ -751,6 +751,15 @@ describe("AgentStorage bounded SQLite queries & SCHEMA_V3", () => {
     expect(await queryIds({ archived: "include", statuses: [] })).toHaveLength(9);
 
     // labels
+    expect(await queryIds({ archived: "include", labels: { "hermes.source": "sample" } })).toEqual([
+      "r-posix-root",
+    ]);
+    expect(
+      await storage.countByWorkspace({
+        archived: "include",
+        labels: { "hermes.source": "sample", env: "prod" },
+      }),
+    ).toEqual(new Map([["ws-1", 1]]));
     expect(await queryIds({ archived: "include", labels: { env: "prod" } })).toEqual([
       "r-posix-child",
       "r-posix-root",

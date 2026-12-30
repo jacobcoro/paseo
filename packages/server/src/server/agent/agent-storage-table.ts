@@ -563,6 +563,13 @@ function appendJsonFilterConditions(
   params: SqlValue[],
 ): void {
   for (const [key, value] of Object.entries(filter.labels ?? {})) {
+    // The fixed JSON path matches scripts/x99/agent-source-index.sql. Keep arbitrary
+    // label names bound as values below, including keys with quotes and dots.
+    if (key === "hermes.source") {
+      conditions.push(`json_extract(record_json, '$.labels."hermes.source"') = ?`);
+      params.push(value);
+      continue;
+    }
     conditions.push(
       "EXISTS (SELECT 1 FROM json_each(record_json, '$.labels') WHERE key = ? AND value = ?)",
     );
