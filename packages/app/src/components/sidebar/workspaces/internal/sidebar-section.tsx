@@ -1,7 +1,7 @@
 import { memo, useCallback, useMemo, useSyncExternalStore, type MutableRefObject } from "react";
 import { router, type Href } from "expo-router";
 import { useTranslation } from "react-i18next";
-import { View } from "react-native";
+import { FlatList, Platform, View, type ListRenderItemInfo } from "react-native";
 import type { GestureType } from "react-native-gesture-handler";
 import { StyleSheet } from "react-native-unistyles";
 import Plus from "lucide-react-native/icons/plus";
@@ -143,6 +143,42 @@ function SectionMoreLink({
   );
 }
 
+// Unlike sortable rows, plain rows used to mount the entire section. The seven-row
+// baseline is not an upper bound: every non-done workspace stays visible, and
+// Show more can expose thousands. Share the outer sidebar FlatList's viewport.
+const PlainWorkspaceRows = memo(function PlainWorkspaceRows({
+  items,
+  onToggleWorkspacePin,
+}: {
+  items: readonly SidebarRowPlacement[];
+  onToggleWorkspacePin: ToggleSidebarWorkspacePin;
+}) {
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<SidebarRowPlacement>) => (
+      <SidebarWorkspaceRow row={item} onToggleWorkspacePin={onToggleWorkspacePin} />
+    ),
+    [onToggleWorkspacePin],
+  );
+  if (Platform.OS === "android" && items.length > 7) {
+    return (
+      <FlatList
+        data={items}
+        keyExtractor={rowKeyExtractor}
+        renderItem={renderItem}
+        scrollEnabled={false}
+        initialNumToRender={4}
+        maxToRenderPerBatch={5}
+        windowSize={3}
+        removeClippedSubviews={false}
+        keyboardShouldPersistTaps="handled"
+      />
+    );
+  }
+  return items.map((row) => (
+    <SidebarWorkspaceRow key={row.key} row={row} onToggleWorkspacePin={onToggleWorkspacePin} />
+  ));
+});
+
 function TopLevelSectionView({
   section,
   callbacks,
@@ -167,13 +203,10 @@ function TopLevelSectionView({
         />
       ) : (
         <View testID={resolved.listTestID}>
-          {resolved.items.map((row) => (
-            <SidebarWorkspaceRow
-              key={row.key}
-              row={row}
-              onToggleWorkspacePin={callbacks.onToggleWorkspacePin}
-            />
-          ))}
+          <PlainWorkspaceRows
+            items={resolved.items}
+            onToggleWorkspacePin={callbacks.onToggleWorkspacePin}
+          />
         </View>
       );
   }
@@ -284,13 +317,10 @@ function GroupSectionView({
             onToggleWorkspacePin={callbacks.onToggleWorkspacePin}
           />
         ) : null}
-        {resolved.items.map((row) => (
-          <SidebarWorkspaceRow
-            key={row.key}
-            row={row}
-            onToggleWorkspacePin={callbacks.onToggleWorkspacePin}
-          />
-        ))}
+        <PlainWorkspaceRows
+          items={resolved.items}
+          onToggleWorkspacePin={callbacks.onToggleWorkspacePin}
+        />
         <SectionMoreLink
           expandKey={section.expandKey}
           more={resolved.more}
