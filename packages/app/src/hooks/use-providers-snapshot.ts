@@ -5,7 +5,9 @@ import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { useRetainedPanelActive } from "@/components/retained-panel";
 import { useHostRuntimeClient } from "@/runtime/host-runtime";
 import { useSessionStore } from "@/stores/session-store";
+import { providerSnapshotCache, type CachedProviderSnapshot } from "@/data/provider-snapshot-cache";
 import { useHostQuery } from "@/data/host-query";
+import { useLocalQuery } from "@/data/query";
 import { queryClient as singletonQueryClient } from "@/data/query-client";
 import {
   normalizeProvidersSnapshotCwd,
@@ -67,7 +69,21 @@ interface UseProvidersSnapshotResult {
   ) => void;
 }
 
+// Never seed the authoritative query with a disk read. It stays fresh until
+// invalidated, which would prevent the host from correcting a changed catalog.
+export function draftCatalogEntries(
+  cached: CachedProviderSnapshot | null | undefined,
+  now: number,
+): ProviderSnapshotEntry[] | undefined {
+  if (!cached) return undefined;
+  const age = now - Date.parse(cached.generatedAt);
+  if (!Number.isFinite(age) || age < 0 || age > 15 * 60_000) return undefined;
+  if (!cached.entries.some((entry) => entry.enabled && entry.status === "ready")) return undefined;
+  return cached.entries;
+}
+
 interface UseProvidersSnapshotOptions {
+  previewForDraft?: boolean;
   enabled?: boolean;
   cwd?: string | null;
 }
@@ -108,6 +124,24 @@ export function useProvidersSnapshot(
         signal,
       }),
   });
+
+  const previewPending = Boolean(
+    options.previewForDraft && enabled && supportsSnapshot && serverId && snapshotQuery.isLoading,
+  );
+  const preview = useLocalQuery({
+    dataShape: "value",
+    staleTimeMs: 0,
+    queryKey: ["draftCatalog", ...queryKey],
+    queryFn: () => providerSnapshotCache.read(serverId ?? "", cwd),
+    enabled: previewPending,
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
+    structuralSharing: false,
+  });
+  const entries =
+    snapshotQuery.data?.entries ??
+    (previewPending ? draftCatalogEntries(preview.data, Date.now()) : undefined);
 
   const refreshMutation = useMutation({
     mutationFn: async (providers?: AgentProvider[]) => {
@@ -150,8 +184,8 @@ export function useProvidersSnapshot(
   );
 
   return {
-    entries: snapshotQuery.data?.entries ?? undefined,
-    isLoading: snapshotQuery.isLoading,
+    entries,
+    isLoading: snapshotQuery.isLoading && !entries,
     isFetching: snapshotQuery.isFetching,
     isRefreshing,
     error: snapshotQuery.error instanceof Error ? snapshotQuery.error.message : null,

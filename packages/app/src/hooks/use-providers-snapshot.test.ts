@@ -13,6 +13,7 @@ import { providerSnapshotIcons } from "@/data/provider-icons";
 import { dropProvidersSnapshotEntry } from "@/data/providers-snapshot";
 import { applyProvidersSnapshotUpdate, type ProvidersSnapshotUpdate } from "@/data/push-router";
 import {
+  draftCatalogEntries,
   fetchProvidersSnapshot,
   providersSnapshotQueryKey,
   refreshAndApplyProvidersSnapshot,
@@ -757,5 +758,30 @@ describe("selectorOpenRefetchDecision", () => {
         selectedProvider: "codex",
       }),
     ).toBe("refetch-stale");
+  });
+});
+
+describe("draft model catalog during a pending host read", () => {
+  const generatedAt = "2026-01-01T00:00:00.000Z";
+  const now = Date.parse(generatedAt);
+  const entries = [codexEntry("ready", [readyCodexModel])];
+  const saved: CachedProviderSnapshot = {
+    version: 2,
+    generatedAt,
+    entries,
+    hash: "held",
+    compactSnapshot: compactProviderSnapshot(entries),
+  };
+  it("provides a recent ready list without waiting for a host round trip", () => {
+    expect(draftCatalogEntries(saved, now + 1_000)).toBe(entries);
+  });
+  it("ignores missing, expired, future, invalid or unusable catalogs", () => {
+    expect(draftCatalogEntries(null, now)).toBeUndefined();
+    expect(draftCatalogEntries(saved, now - 1)).toBeUndefined();
+    expect(draftCatalogEntries(saved, now + 901_000)).toBeUndefined();
+    expect(draftCatalogEntries({ ...saved, generatedAt: "broken" }, now)).toBeUndefined();
+    expect(
+      draftCatalogEntries({ ...saved, entries: [codexEntry("loading")] }, now),
+    ).toBeUndefined();
   });
 });

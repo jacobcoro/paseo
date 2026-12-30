@@ -468,7 +468,9 @@ export function WorkspaceDraftComposer({
         workspaceDirectory: draftWorkingDirectory,
         autoSubmitConfig,
         composerState,
-        selectModelMessage: t("workspaceSetup.errors.selectModel"),
+        selectModelMessage: composerState.isModelLoading
+          ? t("modelSelector.loadingSelector")
+          : t("workspaceSetup.errors.selectModel"),
       }),
     createRequest: async ({ attempt, text, images, attachments, cwd }) => {
       if (pendingAutoSubmit?.agentCreation) {
@@ -488,7 +490,9 @@ export function WorkspaceDraftComposer({
         autoSubmitConfig,
         composerState,
         hostDisconnectedMessage: t("workspace.terminal.hostDisconnected"),
-        selectModelMessage: t("workspaceSetup.errors.selectModel"),
+        selectModelMessage: composerState.isModelLoading
+          ? t("modelSelector.loadingSelector")
+          : t("workspaceSetup.errors.selectModel"),
       });
     },
     onCreateSuccess: ({ result }) => {

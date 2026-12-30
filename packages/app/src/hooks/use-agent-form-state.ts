@@ -199,7 +199,10 @@ export function useAgentFormState(options: UseAgentFormStateOptions): UseAgentFo
     error: snapshotError,
     refresh: refreshSnapshot,
     refetchIfStale: refetchSnapshotIfStale,
-  } = useProvidersSnapshot(serverId, { cwd: workingDir });
+  } = useProvidersSnapshot(serverId, {
+    cwd: workingDir,
+    previewForDraft: isVisible && isCreateFlow,
+  });
 
   const isConnected = useHostRuntimeIsConnected(serverId ?? "");
 

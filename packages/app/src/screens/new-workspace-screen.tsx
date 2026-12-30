@@ -1436,7 +1436,9 @@ export function NewWorkspaceScreen({
           isStillOnCreateScreen,
           labels: {
             composerStateRequired: t("newWorkspace.errors.composerStateRequired"),
-            selectModel: t("newWorkspace.errors.selectModel"),
+            selectModel: composerState?.isModelLoading
+              ? t("modelSelector.loadingSelector")
+              : t("newWorkspace.errors.selectModel"),
           },
         });
         if (outcome === "background") {
