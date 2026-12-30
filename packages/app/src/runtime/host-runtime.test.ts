@@ -1376,6 +1376,43 @@ describe("HostRuntimeController", () => {
     },
   );
 
+  it.each([true, false])(
+    "adopts a connected mobile fallback only if the old socket is still down (recovered=%s)",
+    async (recovered) => {
+      useHostRuntimeClock();
+      const host = makeHost();
+      const primary = makeConnectedProbeClient(50);
+      let standby = makeConnectedProbeClient(100);
+      const controller = new HostRuntimeController({
+        host,
+        deps: {
+          ...makeDeps({}, []),
+          mobileHandoff: true,
+          connectToDaemon: async () => {
+            if (recovered) primary.setConnectionState({ status: "connected" });
+            return {
+              client: standby as unknown as DaemonClient,
+              serverId: host.serverId,
+              hostname: null,
+            };
+          },
+        },
+      });
+      await controller.start({
+        autoProbe: false,
+        initialConnection: {
+          connectionId: "direct:lan:6767",
+          existingClient: primary as unknown as DaemonClient,
+        },
+      });
+      standby = makeConnectedProbeClient(100);
+      primary.setConnectionState({ status: "disconnected", reason: "Wi-Fi lost" });
+      await controller.runProbeCycleNow();
+      expect(controller.getSnapshot().client).toBe(recovered ? primary : standby);
+      expect(controller.getSnapshot().connectionStatus).toBe("online");
+    },
+  );
+
   it("does not create a probe client for the selected connection while it reconnects", async () => {
     useHostRuntimeClock();
     const relay: HostConnection = {

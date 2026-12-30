@@ -302,6 +302,7 @@ export interface RelaySecurityPin {
 }
 
 export interface HostRuntimeControllerDeps {
+  mobileHandoff?: boolean;
   createClient: (input: {
     host: HostProfile;
     connection: HostConnection;
@@ -862,6 +863,7 @@ function createDefaultDeps(
   };
 
   return {
+    mobileHandoff: resolveAppClientIdentity().clientType === "mobile",
     createClient: ({ host, connection, clientId, runtimeGeneration, deviceKeys, getServerId }) =>
       new DaemonClient(
         buildRuntimeClientConfig({
@@ -1490,7 +1492,19 @@ export class HostRuntimeController {
       connectionId: string,
       client: DaemonClient,
     ): Promise<boolean> => {
-      while (!this.snapshot.activeConnectionId || !this.snapshot.client) {
+      // During a network handoff the old client may still exist, but no longer have a
+      // socket. Reuse the authenticated probe instead of closing it, waiting for every
+      // other probe to time out, and repeating its entire handshake.
+      const previous = this.snapshot.client;
+      const canResumeHere = () =>
+        this.deps.mobileHandoff &&
+        previous &&
+        this.snapshot.client === previous &&
+        this.snapshot.activeConnectionId !== connectionId &&
+        previous.getConnectionState().status !== "connected" &&
+        client.getConnectionState().status === "connected" &&
+        this.isCurrentProbeRequest(requestVersion);
+      while (!this.snapshot.activeConnectionId || !this.snapshot.client || canResumeHere()) {
         if (!activationLock) {
           activationLock = this.switchToConnection({
             connectionId,
