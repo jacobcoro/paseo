@@ -14207,3 +14207,45 @@ test.each(Object.entries(gatedCalls))(
     expect(mock.sent).toEqual([]);
   },
 );
+
+test.each([
+  { clientType: "mobile", silent: true, replacement: true },
+  { clientType: "mobile", silent: false, replacement: false },
+  { clientType: "cli", silent: true, replacement: false },
+] as const)(
+  "$clientType pending timeline checks socket silence=$silent without replaying the request",
+  async ({ clientType, silent, replacement }) => {
+    useHeartbeatClock();
+    const first = new FakeDaemon();
+    const second = new FakeDaemon();
+    let attempts = 0;
+    const client = new DaemonClient({
+      url: "ws://test",
+      clientId: "stalled-history",
+      clientType,
+      logger: noopLogger,
+      transportFactory: () => (++attempts === 1 ? first : second).transport,
+    });
+    clients.push(client);
+    const connection = client.connect();
+    first.openConnection();
+    await connection;
+    if (silent) first.daemonGoesSilent();
+    const controller = new AbortController();
+    const read = client
+      .fetchAgentTimeline("agent-1", {
+        direction: "tail",
+        timeout: 15000,
+        signal: controller.signal,
+      })
+      .catch(() => null);
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(first.pingTimestamps()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(4001);
+    expect(attempts).toBe(replacement ? 2 : 1);
+    const mobilePings = silent ? ["1.5s", "3.5s"] : ["1.5s"];
+    expect(first.pingTimestamps()).toEqual(clientType === "cli" ? [] : mobilePings);
+    controller.abort();
+    await read;
+  },
+);

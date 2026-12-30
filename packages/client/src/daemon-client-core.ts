@@ -5091,7 +5091,7 @@ export class DaemonClientCore {
       ...(options.mergeWindow === true ? { mergeWindow: true } : {}),
     });
 
-    const payload = await this.sendRequest({
+    const response = this.sendRequest({
       requestId: resolvedRequestId,
       message,
       timeout: options.timeout,
@@ -5107,6 +5107,19 @@ export class DaemonClientCore {
         return msg.payload;
       },
     });
+    // Switching Wi-Fi while the app stays visible doesn't fire a foreground event.
+    // A pending mobile read should not have to wait for the idle heartbeat. Keep
+    // the same request, and let inbound frames or a pong prove the socket is alive.
+    const transport = this.transport;
+    const check =
+      this.config.clientType === "mobile" && this.config.livenessHeartbeat !== false && transport
+        ? setTimeout(() => {
+            if (this.transport === transport && this.connectionState.status === "connected") {
+              this.verifyConnectionOnForeground();
+            }
+          }, 1500)
+        : undefined;
+    const payload = await response.finally(() => clearTimeout(check));
 
     if (payload.error) {
       throw new Error(payload.error);
